@@ -38,10 +38,45 @@ $btnRecarregar.Size = New-Object System.Drawing.Size(100, 27)
 $form.Controls.Add($btnRecarregar)
 
 $chkCronologico = New-Object System.Windows.Forms.CheckBox
-$chkCronologico.Text = "Descontar tempo decorrido em 2000 (mantem ordem cronologica exata; desmarcado = usa minuto :00)"
+$chkCronologico.Text = "Descontar tempo em 2000 (ordem cronologica)"
 $chkCronologico.Checked = $true
 $chkCronologico.Location = New-Object System.Drawing.Point(20, 72)
-$chkCronologico.Size = New-Object System.Drawing.Size(730, 22)
+$chkCronologico.Size = New-Object System.Drawing.Size(315, 22)
+
+$lblOffset = New-Object System.Windows.Forms.Label
+$lblOffset.Text = "Ajuste Sessao (seg):"
+$chkSalto = New-Object System.Windows.Forms.CheckBox
+$chkSalto.Text = "Nivelar saltos (+1h)"
+$chkSalto.Checked = $true
+$chkSalto.Location = New-Object System.Drawing.Point(340, 72)
+$chkSalto.Size = New-Object System.Drawing.Size(145, 22)
+$form.Controls.Add($chkSalto)
+
+$lblOffset.Location = New-Object System.Drawing.Point(490, 74)
+$lblOffset.AutoSize = $true
+$form.Controls.Add($lblOffset)
+
+$numOffset = New-Object System.Windows.Forms.NumericUpDown
+$numOffset.Location = New-Object System.Drawing.Point(610, 71)
+$numOffset.Size = New-Object System.Drawing.Size(60, 23)
+$numOffset.Minimum = -3600
+$numOffset.Maximum = 3600
+$numOffset.Value = 0
+$form.Controls.Add($numOffset)
+
+$btnLimparHist = New-Object System.Windows.Forms.Button
+$btnLimparHist.Text = "Liberar Reproc."
+$btnLimparHist.Location = New-Object System.Drawing.Point(675, 70)
+$btnLimparHist.Size = New-Object System.Drawing.Size(78, 25)
+$btnLimparHist.Font = New-Object System.Drawing.Font("Segoe UI", 8)
+$form.Controls.Add($btnLimparHist)
+
+$btnLimparHist.Add_Click({
+    $hist = Join-Path (Join-Path $txtPasta.Text.Trim() "Corrigidos") "historico_hashes.txt"
+    if (Test-Path $hist) { Remove-Item $hist -Force }
+    Escrever-Log "[INFO] Historico de hashes limpo. Arquivos liberados para reprocessamento."
+    Carregar-Grade
+})
 $form.Controls.Add($chkCronologico)
 
 $grid = New-Object System.Windows.Forms.DataGridView
@@ -180,6 +215,15 @@ function Analisar-ArquivoEMP($caminhoArquivo, $usarCronologico) {
     $primeiraDataSync = $null
     $qtd2000 = 0
 
+    # Verifica tambem se o HEADER (bytes 3..6) esta no ano 2000
+    [uint32]$segHdr = [BitConverter]::ToUInt32($bytes, 3)
+    if ($segHdr -le $limiteAno2000) {
+        $qtd2000++
+        if ($segHdr -gt $maxSeg2000 -and $segHdr -le 7200) { $maxSeg2000 = $segHdr }
+    } elseif ($segHdr -ge $minSync2024 -and $segHdr -le $maxSync2035) {
+        $primeiraDataSync = $epochVKLS.AddSeconds($segHdr)
+    }
+
     while ($pos -lt ($bytes.Length - 6)) {
         [uint16]$seqLida = [BitConverter]::ToUInt16($bytes, $pos + 1)
         [byte]$tipoReg = $bytes[$pos + 3]
@@ -191,7 +235,7 @@ function Analisar-ArquivoEMP($caminhoArquivo, $usarCronologico) {
             0x05 { 16 }
             default {
                 $enc = 0; [uint16]$prox = $seqEsperada + 1
-                for ($b = 8; $b -le 48; $b++) {
+                for ($b = 8; $b -le 256; $b++) {
                     if (($pos + $b + 3) -lt $bytes.Length -and [BitConverter]::ToUInt16($bytes, $pos + $b + 1) -eq $prox) { $enc = $b; break }
                 }
                 if ($enc -gt 0) { $enc } else { 13 }
@@ -237,24 +281,32 @@ function Analisar-ArquivoEMP($caminhoArquivo, $usarCronologico) {
         } else {
             $baseCalc = New-Object DateTime($primeiraDataSync.Year, $primeiraDataSync.Month, $primeiraDataSync.Day, $primeiraDataSync.Hour, $primeiraDataSync.Minute, 0)
         }
-        $info.DataBaseSugerida = $baseCalc.ToString("dd/MM/yyyy HH:mm:ss")
+        $info.DataBaseSugerida = $baseCalc.AddSeconds([double]$numOffset.Value).ToString("dd/MM/yyyy HH:mm:ss")
         $info.ValidoParaCorrigir = $true
         $info.Status = "Pronto ($qtd2000)"
     } else {
         $nome = [System.IO.Path]::GetFileNameWithoutExtension($caminhoArquivo)
+        $achouNomeValido = $false
         if ($nome -match "_(\d{12})[a-zA-Z]?$") {
             try {
                 $dtNome = [DateTime]::ParseExact($matches[1], "ddMMyyHHmmss", $null)
-                $info.SyncTexto = "Nome: " + $dtNome.ToString("dd/MM/yy HH:mm")
-                $baseCalc = if ($usarCronologico) { $dtNome.AddSeconds(-([double]$maxSeg2000 + 1)) } else { $dtNome }
-                $info.DataBaseSugerida = $baseCalc.ToString("dd/MM/yyyy HH:mm:ss")
-                $info.ValidoParaCorrigir = $true
-                $info.Status = "Pronto ($qtd2000)"
-            } catch {
-                $info.SyncTexto = "Nao detectada"; $info.DataBaseSugerida = "INFORME A DATA"; $info.Status = "Revisar Data"
-            }
-        } else {
-            $info.SyncTexto = "Nao detectada"; $info.DataBaseSugerida = "INFORME A DATA"; $info.Status = "Revisar Data"
+                if ($dtNome.Year -ge 2024) {
+                    $info.SyncTexto = "Nome: " + $dtNome.ToString("dd/MM/yy HH:mm")
+                    $baseCalc = if ($usarCronologico) { $dtNome.AddSeconds(-([double]$maxSeg2000 + 1)) } else { $dtNome }
+                    $info.DataBaseSugerida = $baseCalc.AddSeconds([double]$numOffset.Value).ToString("dd/MM/yyyy HH:mm:ss")
+                    $info.ValidoParaCorrigir = $true
+                    $info.Status = "Pronto ($qtd2000)"
+                    $achouNomeValido = $true
+                }
+            } catch {}
+        }
+        if (-not $achouNomeValido) {
+            $dtArq = (Get-Item $caminhoArquivo).LastWriteTime
+            $info.SyncTexto = "Arq: " + $dtArq.ToString("dd/MM/yy HH:mm")
+            $baseCalc = if ($usarCronologico) { $dtArq.AddSeconds(-([double]$maxSeg2000 + 1)) } else { $dtArq }
+            $info.DataBaseSugerida = $baseCalc.AddSeconds([double]$numOffset.Value).ToString("dd/MM/yyyy HH:mm:ss")
+            $info.ValidoParaCorrigir = $true
+            $info.Status = "Pronto ($qtd2000)"
         }
     }
     return $info
@@ -298,7 +350,7 @@ $btnProcurar.Add_Click({
 })
 
 $btnRecarregar.Add_Click({ Carregar-Grade })
-$chkCronologico.Add_CheckedChanged({ Carregar-Grade })
+$chkCronologico.Add_CheckedChanged({ Carregar-Grade }); $numOffset.Add_ValueChanged({ Carregar-Grade })
 
 $btnProcessar.Add_Click({
     $pastaOrigem = $txtPasta.Text.Trim()
@@ -350,7 +402,7 @@ $btnProcessar.Add_Click({
         if ($hashesProcessados.Contains($hashOriginal)) { Escrever-Log "[DUPLICADO] $nomeArq."; continue }
 
         [uint32]$novaDataBase = [uint32]($dataObj - $epochVKLS).TotalSeconds
-        $registrosAlterados = 0; $pos = 30; [uint16]$seqEsperada = 1
+        $registrosAlterados = 0; $pos = 30; [uint16]$seqEsperada = 1; [uint32]$ultimoSegValido = 0; [uint32]$segHeaderAtual = [BitConverter]::ToUInt32($bytes, 3); if ($segHeaderAtual -le $limiteSegundosAno2000) { [Array]::Copy([BitConverter]::GetBytes([uint32]([Math]::Max(0, ($novaDataBase + $segHeaderAtual - 10)))), 0, $bytes, 3, 4); $registrosAlterados++ }
 
         while ($pos -lt ($bytes.Length - 6)) {
             [uint16]$seqLida = [BitConverter]::ToUInt16($bytes, $pos + 1)
@@ -361,7 +413,7 @@ $btnProcessar.Add_Click({
                 0x08 { 13 }; 0x03 { 9 }; 0x05 { 16 }
                 default {
                     $enc = 0; [uint16]$prox = $seqEsperada + 1
-                    for ($b = 8; $b -le 48; $b++) {
+                    for ($b = 8; $b -le 256; $b++) {
                         if (($pos + $b + 3) -lt $bytes.Length -and [BitConverter]::ToUInt16($bytes, $pos + $b + 1) -eq $prox) { $enc = $b; break }
                     }
                     if ($enc -gt 0) { $enc } else { 13 }
@@ -375,8 +427,49 @@ $btnProcessar.Add_Click({
                 [uint32]$segundosCorrigidos = $novaDataBase + $segundosAtuais
                 [Array]::Copy([BitConverter]::GetBytes($segundosCorrigidos), 0, $bytes, $posData, 4)
                 $registrosAlterados++
+            } elseif ($segundosAtuais -ge 757382400 -and $segundosAtuais -le 1104537600) {
+                if ($chkSalto.Checked -and $ultimoSegValido -gt 0 -and $segundosAtuais -gt ($ultimoSegValido + 3600)) {
+                    [uint32]$segundosNivelados = $ultimoSegValido + 1
+                    [Array]::Copy([BitConverter]::GetBytes($segundosNivelados), 0, $bytes, $posData, 4)
+                    $registrosAlterados++
+                } else {
+                    $ultimoSegValido = $segundosAtuais
+                }
             }
             $pos += $tamReg; $seqEsperada++
+        }
+
+                if ($chkSalto.Checked) {
+            [uint32]$refTempo = 0
+            for ($k = 30; $k -lt ($bytes.Length - 8); $k++) {
+                [uint16]$sAtual = [BitConverter]::ToUInt16($bytes, $k + 1)
+                [byte]$tAtual = $bytes[$k + 3]
+                if ($sAtual -gt 0 -and $sAtual -lt 5000 -and ($tAtual -eq 0x08 -or $tAtual -eq 0x03 -or $tAtual -eq 0x05 -or $tAtual -eq 0x0A -or $tAtual -eq 0x0B -or $tAtual -eq 0x0C -or $tAtual -eq 0x0D -or $tAtual -eq 0x0E -or $tAtual -eq 0x0F -or $tAtual -eq 0x10 -or $tAtual -eq 0x11 -or $tAtual -eq 0x12 -or $tAtual -eq 0x13)) {
+                    [uint32]$ts = [BitConverter]::ToUInt32($bytes, $k + 4)
+                    if ($ts -ge 757382400 -and $ts -le 1104537600) {
+                        if ($refTempo -gt 0 -and $ts -gt ($refTempo + 3600)) {
+                            [uint32]$tsCorrigido = $refTempo + 1
+                            [Array]::Copy([BitConverter]::GetBytes($tsCorrigido), 0, $bytes, $k + 4, 4)
+                            $registrosAlterados++
+                        } else {
+                            $refTempo = $ts
+                        }
+                    }
+                }
+                # Corrige eventos INI.JORN. (0x41) onde Seq esta em k+1..k+2, Tipo=0x41 em k+3 e Data em k+4..k+7
+                # OU onde Seq esta em k..k+1, Tipo=0x41 em k+2 e Data em k+3..k+6
+                if ($bytes[$k + 2] -eq 0x41) {
+                    [uint16]$seq41 = [BitConverter]::ToUInt16($bytes, $k)
+                    [uint32]$ts41 = [BitConverter]::ToUInt32($bytes, $k + 3)
+                    if ($seq41 -gt 0 -and $seq41 -lt 5000 -and $ts41 -ge 757382400 -and $ts41 -le 1104537600) {
+                        if ($refTempo -gt 0 -and $ts41 -gt ($refTempo + 3600)) {
+                            [uint32]$tsCorrigido41 = $refTempo + 1
+                            [Array]::Copy([BitConverter]::GetBytes($tsCorrigido41), 0, $bytes, $k + 3, 4)
+                            $registrosAlterados++
+                        }
+                    }
+                }
+            }
         }
 
         if ($registrosAlterados -gt 0) {
