@@ -1,4 +1,4 @@
-﻿Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
@@ -18,7 +18,7 @@ $btnRecarregar = New-Object System.Windows.Forms.Button; $btnRecarregar.Text = "
 $chkCronologico = New-Object System.Windows.Forms.CheckBox; $chkCronologico.Text = "Descontar tempo em 2000 (ordem cronologica)"; $chkCronologico.Checked = $true; $chkCronologico.Location = New-Object System.Drawing.Point(20, 72); $chkCronologico.Size = New-Object System.Drawing.Size(315, 22); $form.Controls.Add($chkCronologico)
 $chkSalto = New-Object System.Windows.Forms.CheckBox; $chkSalto.Text = "Nivelar saltos (+1h)"; $chkSalto.Checked = $true; $chkSalto.Location = New-Object System.Drawing.Point(340, 72); $chkSalto.Size = New-Object System.Drawing.Size(145, 22); $form.Controls.Add($chkSalto)
 $lblOffset = New-Object System.Windows.Forms.Label; $lblOffset.Text = "Ajuste Sessao (seg):"; $lblOffset.Location = New-Object System.Drawing.Point(490, 74); $lblOffset.AutoSize = $true; $form.Controls.Add($lblOffset)
-$numOffset = New-Object System.Windows.Forms.NumericUpDown; $numOffset.Location = New-Object System.Drawing.Point(610, 71); $numOffset.Size = New-Object System.Drawing.Size(60, 23); $numOffset.Minimum = -3600; $numOffset.Maximum = 3600; $numOffset.Value = 0; $form.Controls.Add($numOffset)
+$numOffset = New-Object System.Windows.Forms.NumericUpDown; $numOffset.Location = New-Object System.Drawing.Point(610, 71); $numOffset.Size = New-Object System.Drawing.Size(60, 23); $numOffset.Minimum = -3600; $numOffset.Maximum = 3600; $numOffset.Value = 0; $numOffset.Visible = $false; $lblOffset.Visible = $false; $form.Controls.Add($numOffset)
 $btnLimparHist = New-Object System.Windows.Forms.Button; $btnLimparHist.Text = "Liberar Reproc."; $btnLimparHist.Location = New-Object System.Drawing.Point(675, 70); $btnLimparHist.Size = New-Object System.Drawing.Size(78, 25); $btnLimparHist.Font = New-Object System.Drawing.Font("Segoe UI", 8); $form.Controls.Add($btnLimparHist)
 
 $grid = New-Object System.Windows.Forms.DataGridView

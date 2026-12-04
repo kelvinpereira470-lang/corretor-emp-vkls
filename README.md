@@ -1,6 +1,6 @@
 ﻿# Corretor Automático em Lote — Arquivos EMP (Protocolo VKLS / VE1S)
 
-Ferramenta desktop desenvolvida em **PowerShell (Windows Forms)** para análise estrutural, recuperação cronológica e correção em lote de timestamps em arquivos binários `.emp` utilizados em sistemas de bilhetagem eletrônica e telemetria veicular (**SIGOM / Vision**).
+Ferramenta desktop desenvolvida em **PowerShell (Windows Forms)** para análise estrutural, recuperação cronológica e correção em lote de timestamps em arquivos binários `.emp` utilizados em sistemas de bilhetagem eletrônica e telemetria veicular (**SIGOM / Vision / BodyVal**).
 
 ---
 
@@ -15,33 +15,31 @@ Antes desta solução:
 
 ---
 
+## 🛡️ Governança e Proteção Contra Duplicidade (BodyVal / SIGOM)
+
+O importador utiliza os dados do **Header** (Cidade, Empresa, Veículo e Data/Hora) como chave única para impedir a importação duplicada de movimentos. Para garantir 100% de conformidade operacional:
+
+1. **Preservação de Header Válido:** A ferramenta **nunca altera** o Header de arquivos que já possuem data válida — a correção atua exclusivamente quando o cabeçalho está zerado em `01/01/2000` (cenário em que o importador recusa o arquivo na linha 1).
+2. **Cálculo Cronológico Determinístico:** A reconstrução da data/hora do Header é calculada de forma fixa a partir da primeira sincronia interna válida do próprio arquivo, evitando variações arbitrárias de segundos entre execuções.
+3. **Bloqueio por Hash SHA-256 e Auditoria:** Cada arquivo original processado tem seu hash criptográfico registrado em `log_correcoes.txt` (com usuário, máquina, timestamp e quantidade de registros ajustados), impedindo reprocessamentos acidentais.
+
+---
+
 ## ⚙️ Como a ferramenta funciona?
 
-A aplicação realiza a leitura direta dos bytes do arquivo binário `.emp` (sem depender de conversão para texto) e aplica quatro etapas automatizadas:
+A aplicação realiza a leitura direta dos bytes do arquivo binário `.emp` e aplica quatro etapas automatizadas:
 
-### 1. Varredura e Engenharia Reversa Binária
-* Lê o cabeçalho (`HEADER` — bytes `0..29`) e percorre dinamicamente os eventos sequenciais (`0x08`, `0x03`, `0x05`, `0x41`, etc.) a partir do offset `30`, respeitando o tamanho variável de cada tipo de registro e auto-sincronizando eventos extensos (como transações PIX).
-* Identifica o **primeiro timestamp válido sincronizado** no interior do arquivo.
-
-### 2. Cálculo Cronológico Reverso (Multi-Data e Multi-Turno)
-* **Modo Cronológico Exato:** Calcula o tempo decorrido enquanto o equipamento operou em `01/01/2000` e desconta essa duração a partir do primeiro evento sincronizado, reconstruindo o segundo exato de abertura da viagem sem sobrepor eventos.
-* **Fallbacks Inteligentes:** Caso o arquivo não tenha sincronizado internamente até o fechamento do turno, a ferramenta extrai automaticamente a data/hora do carimbo no nome do arquivo (`_DDMMAAHHMMSS`) ou utiliza a data de gravação do arquivo como base editável em grade.
-
-### 3. Nivelamento de Saltos e Alinhamento de Cabeçalho
-* Atualiza os **bytes `3..6` (Little-Endian)** do `HEADER` aplicando margem de segurança para garantir que nenhum evento interno tenha timestamp anterior à abertura do arquivo.
-* Detecta e nivela saltos isolados de relógio (`> +1h` no futuro em eventos como `INI.JORN.`), evitando conflitos de chave única no banco de dados durante a importação.
-
-### 4. Governança, Segurança e Trilha de Auditoria
-* **Integridade:** Preserva o trailler (`0xFFFF`), os payloads de transação e os arquivos originais intactos (gravando os resultados em subpasta dedicada `Corrigidos/`).
-* **Anti-Duplicidade (SHA-256):** Calcula o hash criptográfico de cada arquivo processado para impedir reprocessamentos acidentais.
-* **Log de Auditoria:** Registra máquina, usuário, data/hora, quantidade de registros alterados e hash original em `log_correcoes.txt`.
+1. **Varredura Binária:** Lê o cabeçalho (`HEADER` — bytes `0..29`) e percorre os eventos sequenciais (`0x08`, `0x03`, `0x05`, `0x41`, etc.) a partir do offset `30`, identificando o primeiro timestamp válido sincronizado.
+2. **Cálculo Cronológico Reverso:** Desconta o tempo decorrido em `01/01/2000` a partir do primeiro evento sincronizado para reconstruir o segundo exato de abertura da viagem (com fallback automático pelo carimbo `_DDMMAAHHMMSS` do nome do arquivo quando necessário).
+3. **Nivelamento de Saltos:** Atualiza os **bytes `3..6` (Little-Endian)** do `HEADER` apenas quando zerados e nivela saltos isolados de relógio (`> +1h` no futuro em eventos como `INI.JORN.`).
+4. **Integridade dos Originais:** Preserva o trailler (`0xFFFF`), os payloads de transação e os arquivos originais intactos, gravando os resultados na subpasta `Corrigidos/`.
 
 ---
 
 ## 🛠️ Tecnologias Utilizadas
 * **PowerShell 5.1+ / .NET Framework** (`System.IO`, `BitConverter`, `SHA256`)
-* **Windows Forms (`System.Windows.Forms` / `System.Drawing`)** para interface gráfica em lote com `DataGridView` editável
-* **Git / GitHub** para versionamento e proteção do código-fonte
+* **Windows Forms (`System.Windows.Forms` / `System.Drawing`)**
+* **Git / GitHub** para versionamento e rastreabilidade
 
 ---
 
